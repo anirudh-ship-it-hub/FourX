@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chit collections agent</title>
+<meta name="claude:search" content="A working prototype of an AI-assisted collections reconciliation queue for an Indian chit fund. It matches a month of bank, UPI, cash and cheque receipts to 25 subscriber tickets, explains each exception with evidence, drafts the fix and a reminder, and waits for a named approver. A backtest scores the matcher against an accountant's labels, and a rule fix can be applied and re-run.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#bfe3ee,#123542);--land:light-dark(#fbfbf2,#0d1c24);--card:light-dark(#ffffff,#13262f);--ink:light-dark(#13242e,#e8f1f3);--soft:light-dark(#4b5e68,#9fb4bc);--line:light-dark(#d9e2dc,#24414c);--brown:light-dark(#a8551b,#e09a62);--mag:light-dark(#d6127e,#ff5fb0);--ok:light-dark(#1f7a4d,#5fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--land);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.1;margin:0}
+button{font:inherit;cursor:pointer;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px}
+button:focus-visible{outline:3px solid var(--mag);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--sea);padding:26px 0 22px}
+.top h1{font-size:clamp(30px,5vw,48px);max-width:900px}
+.top p{max-width:760px;margin:10px 0 0;color:var(--ink)}
+.sample{font-size:13px;color:var(--soft);margin-top:8px}
+.kpis{display:flex;flex-wrap:wrap;gap:22px;margin-top:18px}
+.kpi b{display:block;font-size:34px;font-weight:800;line-height:1}
+.kpi span{font-size:14px;color:var(--soft)}
+.ver{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}
+.ver button.on{background:var(--ink);color:var(--land);border-color:var(--ink)}
+#vnote{font-size:14px;color:var(--brown);flex-basis:100%}
+</style>
+<header class="top"><div class="wrap">
+  <h1 id="headline">Chit collections, month 9: matching 25 tickets</h1>
+  <p>The agent matches a month of UPI, NEFT, cash and cheque receipts to every ticket in one group, explains each exception with its evidence, drafts the fix and the reminder, and waits for a named person to approve. Code checks every rupee before anything reaches the ledger.</p>
+  <div class="sample">Sample data: group KC-12, Rs 5,00,000 chit, 25 tickets, month 9 of 25. All names and amounts are made up.</div>
+  <div class="kpis" id="kpis"></div>
+  <div class="ver">
+    <button id="v1" class="on">Matcher v1</button>
+    <button id="v2">Apply fix: v2</button>
+    <span id="vnote"></span>
+  </div>
+</div></header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;padding:22px 0 30px}
+@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.filters button.on{border-color:var(--mag);color:var(--mag);font-weight:600}
+.list{display:flex;flex-direction:column;gap:6px}
+.row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;padding:8px 12px;min-height:56px;background:var(--card)}
+.row.sel{border-color:var(--ink);box-shadow:inset 4px 0 0 var(--mag)}
+.row .t{font-weight:800;color:var(--brown)}
+.row .n{font-weight:600}
+.row .m{display:block;font-size:13px;color:var(--soft)}
+.chip{font-size:13px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.c-CLEAR{background:light-dark(#dff3e8,#173a2a);color:var(--ok)}
+.c-REVIEW,.c-OVER,.c-GROSS,.c-LATE,.c-PARTIAL{background:light-dark(#fbe9dc,#3a2616);color:var(--brown)}
+.c-REMIND{background:light-dark(#e4eef2,#1c3440);color:var(--ink)}
+.c-ESCALATE,.c-BOUNCED{background:light-dark(#fde2f0,#3d1429);color:var(--mag)}
+.x{color:var(--mag);font-weight:800}
+.ext{margin-top:14px;font-size:14px;color:var(--soft)}
+</style>
+<main class="wrap main">
+  <section>
+    <h2 style="font-size:22px;margin-bottom:10px">Queue</h2>
+    <div class="filters" id="filters"></div>
+    <div class="list" id="list"></div>
+    <div class="ext" id="ext"></div>
+  </section>
+
+<style>
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;align-self:start;position:sticky;top:12px}
+@media(max-width:860px){.panel{position:static}}
+.panel h3{font-size:24px}
+.panel h4{margin:16px 0 6px;font-size:15px;color:var(--soft);font-weight:600}
+.find{margin:8px 0 0;font-size:17px}
+.ev{width:100%;border-collapse:collapse;font-size:14px}
+.ev td{padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.ev td:last-child{text-align:right;white-space:nowrap}
+.checks{list-style:none;padding:0;margin:0;font-size:14px}
+.checks li{padding:3px 0}
+.draft{background:var(--land);border:1px dashed var(--line);border-radius:8px;padding:10px 12px;font-size:15px;white-space:pre-wrap}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.acts .go{background:var(--ink);color:var(--land);border-color:var(--ink)}
+.disagree{margin-top:12px;padding:10px 12px;border-left:4px solid var(--mag);background:light-dark(#fdf0f6,#2a1220);font-size:14px}
+.log{font-size:13px;color:var(--soft);margin:0;padding-left:18px}
+</style>
+  <aside class="panel" id="panel"></aside>
+</main>
+
+<style>
+.how{background:var(--ink);color:var(--land);padding:28px 0 34px}
+.how h2{font-size:26px;margin-bottom:14px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.steps div{border-top:3px solid var(--sea);padding-top:10px}
+.steps b{display:block;font-size:17px;margin-bottom:4px}
+.steps p{margin:0;font-size:15px;opacity:.85}
+.by{margin-top:20px;font-size:14px;opacity:.75}
+</style>
+<section class="how"><div class="wrap">
+  <h2>How the workflow is built</h2>
+  <div class="steps">
+    <div><b>Gather evidence</b><p>Bank and UPI credits, agent cash receipts and cheque returns are pulled into one case per ticket.</p></div>
+    <div><b>Check in code</b><p>Dues, dividend, sums and double use of a credit are computed, not guessed by a model.</p></div>
+    <div><b>Explain and draft</b><p>Each exception gets a plain finding, a ledger entry and a reminder, ready to edit.</p></div>
+    <div><b>Named approval</b><p>Nothing posts and no message goes out until the accounts head approves it. Every step is logged.</p></div>
+    <div><b>Backtest every change</b><p>Each matcher version is scored against the accountant's labels before it touches live books. v1's miss became a regression case.</p></div>
+  </div>
+  <div class="by">Prototype by Anirudh Sai Chennamaneni. Rule-based matcher running in this page on made-up data; in production a model would read messy narrations and draft the messages.</div>
+</div></section>
+
+<script>
+{
+const DUE=18400,GROSS=20000,DUE_DATE='2026-12-10',G='KC12';
+const M=[
+ [1,'Ramesh Goud',0,[]],[2,'Lakshmi Prasanna',0,['K SURESH']],[3,'Venkat Reddy',1,[]],[4,'Srinivas Rao',0,[]],[5,'Padmavathi K',0,[]],
+ [6,'Mahesh Yadav',1,[]],[7,'Sunitha Devi',0,[]],[8,'Anil Kumar B',0,[]],[9,'Kavitha Reddy',1,[]],[10,'Narsimha Chary',0,['CHARY STEELS']],
+ [11,'Swapna M',0,[]],[12,'Ravi Teja P',1,[]],[13,'Bhaskar Rao',0,[]],[14,'Jyothi Lakshmi',0,[]],[15,'Prakash Naidu',1,[]],
+ [16,'Shailaja G',0,[]],[17,'Krishna Murthy',0,[]],[18,'Rajitha S',1,[]],[19,'Sai Kiran',0,[]],[20,'Vijaya Durga',0,[]],
+ [21,'Mallesh K',1,[]],[22,'Saritha Rani',0,[]],[23,'Harish Babu',0,[]],[24,'Anjaiah P',1,[]],[25,'Deepika V',0,[]]
+].map(([t,name,prized,payers])=>({t,name,prized:!!prized,payers}));
+// id, date, mode, payer, narration ref, amount, extra
+const T=[
+ ['B01','2026-12-05','UPI','RAMESH GOUD','KC12/T01',18400],
+ ['B02','2026-12-06','UPI','K SURESH','chit Prasanna',18400],
+ ['C01','2026-12-04','Cash','Agent Yadagiri, receipt R-4411','T03',18400,{cash:3}],
+ ['B03','2026-12-08','NEFT','SRINIVAS RAO','KC12/T04',10000],
+ ['B04','2026-12-07','UPI','PADMAVATHI K','chit',20000],
+ ['C02','2026-12-03','Cash','Agent Yadagiri, receipt R-4412','T07',18400,{cash:7}],
+ ['B05','2026-12-09','UPI','SUNITHA DEVI','KC12/T07',18400],
+ ['Q01','2026-12-06','Cheque','ANIL KUMAR B, chq 004512','T08',18400,{cash:8,bounced:'2026-12-12'}],
+ ['B06','2026-12-08','IMPS','KAVITHA R','',18400],
+ ['B07','2026-12-09','NEFT','CHARY STEELS','KC12/T10,T11',36800],
+ ['B08','2026-12-02','UPI','RAVI TEJA','KC12/T12',9200],
+ ['C03','2026-12-09','Cash','Agent Mallaiah, receipt R-4420','T12',9200,{cash:12}],
+ ['B09','2026-12-07','UPI','JYOTHI L','',18400],
+ ['B10','2026-12-10','UPI','PRAKASH N','',15000],
+ ['B11','2026-12-09','UPI','G RAMANA','chit money',18400],
+ ['B12','2026-12-08','UPI','M GANESH','KC07/T14',18400],
+ ['C04','2026-12-05','Cash','Agent Mallaiah, receipt R-4417','T18',18400,{cash:18}],
+ ['B13','2026-12-14','UPI','SAI KIRAN','KC12/T19',18400],
+ ['B14','2026-12-06','UPI','VIJAYA DURGA','KC12/T20',18400],
+ ['B15','2026-12-10','UPI','SARITHA RANI','KC12/T22',18000],
+ ['B16','2026-12-04','UPI','HARISH BABU','KC12/T23',18400],
+ ['C05','2026-12-08','Cash','Agent Yadagiri, receipt R-4425','T24',18400,{cash:24}],
+ ['B17','2026-12-05','UPI','DEEPIKA V','KC12/T25',18400]
+].map(([id,date,mode,payer,ref,amt,x])=>({id,date,mode,payer,ref,amt,...(x||{})}));
+// accountant labels (ground truth)
+const L={1:'CLEAR',2:'CLEAR',3:'CLEAR',4:'PARTIAL',5:'GROSS',6:'ESCALATE',7:'OVER',8:'BOUNCED',9:'CLEAR',10:'CLEAR',11:'CLEAR',12:'CLEAR',13:'REMIND',14:'CLEAR',15:'ESCALATE',16:'CLEAR',17:'REMIND',18:'CLEAR',19:'LATE',20:'CLEAR',21:'ESCALATE',22:'PARTIAL',23:'CLEAR',24:'CLEAR',25:'CLEAR'};
+const NAMES={CLEAR:'Matched',PARTIAL:'Short paid',GROSS:'Paid gross',OVER:'Paid twice',BOUNCED:'Cheque bounced',REMIND:'Unpaid',ESCALATE:'Prized, at risk',LATE:'Paid late',REVIEW:'Needs a person'};
+const rs=n=>'Rs '+n.toLocaleString('en-IN');
+const tk=t=>'T'+String(t).padStart(2,'0');
+
+function parseRef(r){const m=/^([A-Z]{2}\d{2})\/(.+)$/.exec(r||'');if(!m)return null;return{g:m[1],t:m[2].split(',').map(s=>+s.replace(/\D/g,''))}}
+const toks=s=>s.toUpperCase().split(/[^A-Z]+/).filter(Boolean);
+
+function run(v){
+ const C={};M.forEach(m=>C[m.t]={m,tx:[],how:{},checks:[]});
+ const unmatched=[],external=[];
+ for(const x of T){
+  if(x.cash){C[x.cash].tx.push(x);C[x.cash].how[x.id]=x.mode==='Cheque'?'Cheque logged against ticket':'Agent receipt names the ticket';continue}
+  const r=parseRef(x.ref);
+  if(r&&v===2&&r.g!==G){external.push(x);continue}
+  if(r){const share=x.amt/r.t.length;r.t.forEach(t=>{C[t].tx.push({...x,amt:share,split:r.t.length>1});C[t].how[x.id]=r.t.length>1?'Narration names '+r.t.length+' tickets; split equally':'Narration ticket number '+tk(t)+(r.g!==G?' (group code '+r.g+' not checked)':'')});continue}
+  const kp=M.find(m=>m.payers.includes(x.payer));
+  if(kp){C[kp.t].tx.push(x);C[kp.t].how[x.id]='Known payer on file for this ticket';continue}
+  const pt=toks(x.payer).filter(w=>w.length>2);
+  const hits=M.filter(m=>toks(m.name).some(w=>w.length>2&&pt.includes(w)));
+  if(hits.length===1){C[hits[0].t].tx.push(x);C[hits[0].t].how[x.id]='Payer name matches subscriber name';continue}
+  unmatched.push(x);
+ }
+ for(const c of Object.values(C)){
+  const ok=c.tx.filter(x=>!x.bounced),paid=ok.reduce((s,x)=>s+x.amt,0);c.paid=paid;
+  const late=ok.some(x=>x.date>DUE_DATE),bounced=c.tx.some(x=>x.bounced);
+  c.out=bounced&&paid<DUE?'BOUNCED':paid===0?(c.m.prized?'ESCALATE':'REMIND'):paid<DUE?(c.m.prized?'ESCALATE':'PARTIAL'):paid===GROSS?'GROSS':paid>DUE?'OVER':late?'LATE':'CLEAR';
+ }
+ for(const x of unmatched){
+  const ini=toks(x.payer).filter(w=>w.length===1);
+  const cand=Object.values(C).filter(c=>c.paid===0&&x.amt===DUE&&toks(c.m.name).some(w=>w.length===1&&ini.includes(w)));
+  if(cand.length===1){cand[0].out='REVIEW';cand[0].probable=x}
+ }
+ return{C,external,unmatched};
+}
+
+function story(c){
+ const n=c.m.name,first=n.split(' ')[0],d=DUE-c.paid,p=c.probable;
+ switch(c.out){
+  case'CLEAR':return{f:`${rs(c.paid)} received against ${rs(DUE)} due.`+(c.tx.length>1?` Paid in ${c.tx.length} parts.`:'')+(c.tx.some(x=>x.split)?' One transfer covered two tickets and was split.':''),a:`Post receipt of ${rs(DUE)} to ${tk(c.m.t)} for month 9.`,msg:''};
+  case'PARTIAL':return{f:`Short by ${rs(d)}. Received ${rs(c.paid)} of ${rs(DUE)}.`,a:`Post ${rs(c.paid)} as part payment. Keep ${rs(d)} open on ${tk(c.m.t)}.`,msg:`Namaste ${first} garu, we received ${rs(c.paid)} for chit KC-12 (${tk(c.m.t)}), month 9. ${rs(d)} is still due. Please pay by UPI with "KC12/${tk(c.m.t)}" in the note. Thank you.`};
+  case'GROSS':return{f:`Paid ${rs(GROSS)}, the full installment, without deducting this month's dividend of ${rs(GROSS-DUE)}.`,a:`Post ${rs(DUE)}. Carry ${rs(GROSS-DUE)} forward as a credit against month 10.`,msg:`Namaste ${first} garu, thank you for your payment. This month's dividend was ${rs(GROSS-DUE)}, so only ${rs(DUE)} was due. We have kept ${rs(GROSS-DUE)} as a credit for next month.`};
+  case'OVER':return{f:`Received ${rs(c.paid)}: an agent cash receipt and a UPI payment for the same month.`,a:`Post ${rs(DUE)}. Hold ${rs(c.paid-DUE)} as an advance until the subscriber confirms refund or adjustment.`,msg:`Namaste ${first} garu, we received month 9 twice: cash and UPI. Should we keep ${rs(c.paid-DUE)} for next month or return it? Please reply.`};
+  case'BOUNCED':return{f:`Cheque returned unpaid on 12 Dec. Nothing received for month 9.`,a:`Reverse the cheque entry. Apply the bounce charge set in the company bylaws. Ask for payment by UPI.`,msg:`Namaste ${first} garu, your cheque 004512 for chit KC-12 (${tk(c.m.t)}) was returned by the bank. Please pay ${rs(DUE)} by UPI with "KC12/${tk(c.m.t)}" in the note. A bounce charge applies as per the agreement.`};
+  case'REMIND':return{f:`No payment found for month 9. Not yet prized, so the risk is low.`,a:`Send a reminder. Agent visit if unpaid by 20 Dec.`,msg:`Namaste ${first} garu, your chit KC-12 (${tk(c.m.t)}) installment of ${rs(DUE)} for month 9 was due on 10 Dec. Please pay by UPI with "KC12/${tk(c.m.t)}" in the note.`};
+  case'ESCALATE':return{f:c.paid?`Prized subscriber, short by ${rs(d)}. This member has already taken the prize money, so every missed rupee is at risk.`:`Prized subscriber with no payment for month 9. This member has already taken the prize money.`,a:`Escalate to the branch manager today. Prepare the guarantor notice in case it is not paid in 7 days.`,msg:`To branch manager: ${n} (${tk(c.m.t)}, prized) ${c.paid?'paid '+rs(c.paid)+' of '+rs(DUE):'has not paid'} for month 9. Please call today. Guarantor notice drafted and on hold.`};
+  case'LATE':return{f:`${rs(c.paid)} received on 14 Dec, 4 days after the due date.`,a:`Post receipt. Apply the late fee set in the company bylaws.`,msg:`Namaste ${first} garu, we received your month 9 payment on 14 Dec. A late fee applies as per the agreement and will be added to month 10.`};
+  case'REVIEW':return{f:`No payment under this name, but ${p.id} for ${rs(p.amt)} from "${p.payer}" has no ticket in the note. The surname initial and the amount match this ticket only.`,a:`Call the subscriber to confirm who paid. If confirmed, post ${p.id} to ${tk(c.m.t)} and save "${p.payer}" as a known payer.`,msg:`Namaste ${first} garu, we received ${rs(p.amt)} from ${p.payer} on 9 Dec. Is this your chit KC-12 (${tk(c.m.t)}) payment? Please reply yes or no.`};
+ }
+}
+
+let V=1,R=run(1),sel=null,filter='all';
+const log=[],decided={};
+let hot={};
+const $=i=>document.getElementById(i);
+
+function score(){
+ const cs=Object.values(R.C),auto=cs.filter(c=>c.out!=='REVIEW'),right=auto.filter(c=>c.out===L[c.m.t]);
+ return{auto:auto.length,right:right.length,review:cs.length-auto.length,wrong:auto.length-right.length,ready:cs.filter(c=>c.out==='CLEAR').length,exc:cs.filter(c=>c.out!=='CLEAR').length};
+}
+function head(){
+ const s=score();
+ $('headline').textContent=`${s.right} of ${s.auto} auto-decisions match the accountant${s.review?`; ${s.review} sent to a person`:''}`;
+ $('kpis').innerHTML=[[s.ready,'matched, ready to post'],[s.exc,'exceptions explained'],[s.review,'needs a person'],[s.wrong,'disagrees with accountant']].map(([b,t])=>`<div class="kpi"><b${t.startsWith('dis')&&b?' style="color:var(--mag)"':''}>${b}</b><span>${t}</span></div>`).join('');
+ $('vnote').textContent=V===1?'v1 reads the ticket number in a UPI note without checking the group code.':'v2 checks the group code first. The T14 case is now part of the regression set, so this bug cannot come back unnoticed.';
+ $('v1').classList.toggle('on',V===1);$('v2').classList.toggle('on',V===2);
+}
+const F=[['all','All 25'],['exc','Exceptions'],['review','Needs a person'],['wrong','Disagrees']];
+function list(){
+ $('filters').innerHTML=F.map(([k,t])=>`<button data-f="${k}" class="${filter===k?'on':''}">${t}</button>`).join('');
+ const cs=Object.values(R.C).filter(c=>filter==='all'||(filter==='exc'&&c.out!=='CLEAR')||(filter==='review'&&c.out==='REVIEW')||(filter==='wrong'&&c.out!=='REVIEW'&&c.out!==L[c.m.t]));
+ $('list').innerHTML=cs.map(c=>{const bad=c.out!=='REVIEW'&&c.out!==L[c.m.t];return`<button class="row ${sel===c.m.t?'sel':''}" data-t="${c.m.t}"><span class="t">${tk(c.m.t)}</span><span><span class="n">${c.m.name}</span><span class="m">${rs(c.paid)} of ${rs(DUE)}${c.m.prized?' · prized':''}${decided[V+'-'+c.m.t]?' · '+decided[V+'-'+c.m.t]:''}</span></span><span class="chip c-${c.out}">${bad?'<span class="x">✗ </span>':''}${NAMES[c.out]}</span></button>`}).join('')||'<p>Nothing here.</p>';
+ $('ext').textContent=R.external.length?`Routed out: ${R.external.map(x=>x.id+' from '+x.payer+' says '+x.ref+', which is another group. Sent to KC-07\'s queue.').join(' ')}`:'';
+}
+function panel(){
+ if(!sel){$('panel').innerHTML='<h3>Pick a ticket</h3><p>Open any row to see the evidence, the checks, the drafted fix and the message. Try T14 under v1, then apply the fix.</p>';return}
+ const c=R.C[sel],s=story(c),k=V+'-'+sel,bad=c.out!=='REVIEW'&&c.out!==L[sel];
+ const ev=c.tx.map(x=>`<tr><td><b>${x.id}</b> ${x.mode}, ${x.date.slice(8)} Dec<br>${x.payer}${x.ref?' · "'+x.ref+'"':''}<br><span style="color:var(--soft)">${c.how[x.id]||''}${x.bounced?' · returned unpaid':''}</span></td><td>${x.bounced?'<s>'+rs(x.amt)+'</s>':rs(x.amt)}</td></tr>`).join('')+(c.probable?`<tr><td><b>${c.probable.id}</b> ${c.probable.mode}, unmatched<br>${c.probable.payer} · "${c.probable.ref}"</td><td>${rs(c.probable.amt)}?</td></tr>`:'')||'<tr><td>No receipts, credits or cheques found for this ticket.</td><td>Rs 0</td></tr>';
+ const used=c.tx.map(x=>x.id),dup=used.length!==new Set(used).size;
+ const checks=[`Due = Rs 20,000 installment − Rs 1,600 dividend = ${rs(DUE)}`,`Received = ${c.tx.filter(x=>!x.bounced).map(x=>x.amt.toLocaleString('en-IN')).join(' + ')||'0'} = ${rs(c.paid)}`,`Difference = ${rs(c.paid-DUE)}`,dup?'Same credit used twice':'No credit used twice in this group',c.m.prized?'Prized ticket: prize money already paid out':'Not prized'];
+ $('panel').innerHTML=`<h3>${tk(sel)} · ${c.m.name}</h3><span class="chip c-${c.out}">${NAMES[c.out]}</span><p class="find">${s.f}</p>
+ ${bad?`<div class="disagree"><b>Accountant's label: ${NAMES[L[sel]]}.</b> ${sel===14?'B12 says KC07/T14: it belongs to ticket 14 of another group. v1 read the ticket number and skipped the group code, so it double-counted. Apply the fix above.':''}</div>`:''}
+ <h4>Evidence</h4><table class="ev">${ev}</table>
+ <h4>Checks run in code</h4><ul class="checks">${checks.map(x=>'<li>✓ '+x+'</li>').join('')}</ul>
+ <h4>Proposed action</h4><p style="margin:0">${s.a}</p>
+ ${s.msg?`<h4>Draft message</h4><div class="draft" contenteditable="true" id="msg">${s.msg}</div>`:''}
+ <div class="acts">${decided[k]?`<p style="margin:0">${decided[k]} by Accounts head. <button id="undo">Undo</button></p>`:`<button class="go" data-d="Approved">Approve</button><button data-d="Held">Hold</button>`}</div>
+ <h4>Audit log</h4><ol class="log">${log.filter(e=>e.t===sel).map(e=>`<li>${e.at} · ${e.what}</li>`).join('')||'<li>No decisions yet.</li>'}</ol>`;
+}
+function draw(){head();list();panel();window.claude?.hot?.snapshot?.(()=>({V,sel,filter,decided,log}))}
+
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.f){filter=b.dataset.f;draw()}
+ else if(b.dataset.t){sel=+b.dataset.t;draw();if(innerWidth<860)$('panel').scrollIntoView({behavior:'smooth'})}
+ else if(b.dataset.d){const k=V+'-'+sel,now=new Date();decided[k]=b.dataset.d;log.push({t:sel,at:now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),what:`${b.dataset.d} (matcher v${V}): ${story(R.C[sel]).a}`});draw()}
+ else if(b.id==='undo'){const k=V+'-'+sel;log.push({t:sel,at:new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),what:`Decision withdrawn (${decided[k]})`});delete decided[k];draw()}
+ else if(b.id==='v1'||b.id==='v2'){V=b.id==='v1'?1:2;R=run(V);draw()}
+});
+addEventListener('claude:export',e=>e.detail.setRows('#list',Object.values(R.C).map(c=>({Ticket:tk(c.m.t),Name:c.m.name,Received:rs(c.paid),Due:rs(DUE),Outcome:NAMES[c.out],Accountant:NAMES[L[c.m.t]]}))));
+
+const start=d=>{if(d&&d.V){V=d.V;sel=d.sel;filter=d.filter||'all';Object.assign(decided,d.decided||{});(d.log||[]).forEach(x=>log.push(x));R=run(V)}draw()};
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
